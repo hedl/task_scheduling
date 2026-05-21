@@ -10,6 +10,8 @@
 - **持久化存储**: 基于 Redis，任务状态可靠存储
 - **任务超时**: 300 秒超时自动终止
 - **日志管理**: 基于 RotatingFileHandler 的日志管理，支持日志轮转
+- **任务启停**: 支持启用/禁用任务，禁用后不会执行
+- **执行历史**: 完整的任务执行记录与统计分析
 
 ## 技术栈
 
@@ -20,11 +22,19 @@
 | 任务调度 | APScheduler |
 | 存储 | Redis |
 | CLI | Typer |
+| 前端 | React + Vite + Recharts |
 
 ## 项目结构
 
 ```
 task_scheduling/
+├── frontend/                # React 前端
+│   ├── src/
+│   │   ├── pages/         # 页面组件
+│   │   ├── services/       # API 服务
+│   │   ├── App.jsx        # 主应用
+│   │   └── index.css      # 样式
+│   └── package.json
 ├── logs/                  # 日志文件目录
 ├── scripts/               # 任务脚本目录
 ├── src/task_scheduling/
@@ -34,13 +44,18 @@ task_scheduling/
 │   ├── config.py         # 配置管理
 │   ├── logging_config.py # 日志配置
 │   ├── models/
+│   │   ├── __init__.py
 │   │   └── task.py       # 数据模型
 │   ├── storage/
-│   │   └── redis.py      # Redis 存储层
+│   │   ├── __init__.py
+│   │   ├── redis.py      # Redis 存储层
+│   │   └── history.py    # 执行历史存储
 │   ├── scheduler/
+│   │   ├── __init__.py
 │   │   ├── scheduler.py  # 定时调度器
 │   │   └── worker.py     # 异步 Worker
 │   └── api/
+│       ├── __init__.py
 │       └── routes.py     # API 路由
 ├── pyproject.toml
 └── README.md
@@ -242,6 +257,47 @@ curl -X DELETE http://localhost:8000/tasks/<task_id>
 curl -X POST http://localhost:8000/tasks/<task_id>/run
 ```
 
+### 查询执行历史
+
+```bash
+# 获取所有任务的执行记录
+curl http://localhost:8000/tasks/executions
+
+# 获取指定任务的执行记录
+curl http://localhost:8000/tasks/<task_id>/executions
+```
+
+### 查询执行统计
+
+```bash
+# 获取全局执行统计
+curl http://localhost:8000/tasks/stats
+
+# 获取指定任务的执行统计
+curl http://localhost:8000/tasks/<task_id>/stats
+```
+
+## 前端界面
+
+项目包含一个 React 前端，提供可视化的任务管理界面。
+
+### 启动前端
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+前端访问地址：http://localhost:5173
+
+### 前端功能
+
+- **任务列表**: 查看所有任务，支持启用/禁用切换
+- **任务详情**: 查看任务执行历史、统计图表
+- **执行统计**: 全局执行趋势、成功率统计
+- **创建/编辑任务**: 表单界面，简化任务配置
+
 ## CLI 命令
 
 ```bash
@@ -437,6 +493,21 @@ if sys.platform == "win32":
 ```
 
 ## 更新日志
+
+### 2026-05-22
+- **新增**: 任务启用/禁用功能
+  - 任务新增 `enabled` 字段，支持动态开关
+  - 禁用后的任务不会自动执行
+  - 前端支持启用/禁用切换按钮
+- **新增**: 执行历史记录与统计
+  - 完整的任务执行记录存储
+  - API 接口: `/tasks/executions`, `/tasks/stats`
+  - 单任务执行历史: `/tasks/<id>/executions`, `/tasks/<id>/stats`
+- **新增**: React 前端界面
+  - 任务列表页面，支持启用/禁用切换
+  - 执行统计页面，展示成功/失败趋势
+  - 任务详情页面，包含执行图表与历史记录
+  - 使用 Recharts 实现数据可视化
 
 ### 2026-05-21
 - **修复**: Windows 环境下 subprocess 输出编码问题
