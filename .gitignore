@@ -1,0 +1,6 @@
+/logs
+.venv
+.idea
+.claude
+uv.lock
+**.log
