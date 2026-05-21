@@ -7,6 +7,7 @@ from datetime import datetime
 from ..config import settings
 from ..logging_config import get_logger
 from ..models.task import Task, TaskStatus
+from ..storage.history import execution_history
 from ..storage.redis import storage
 
 logger = get_logger(__name__)
@@ -41,24 +42,28 @@ class Worker:
         """Process a single task."""
         logger.info(f"Processing async task: {task.name} (ID: {task.id})")
 
+        # Record execution start
+        start_time = datetime.utcnow()
+        execution_status = "failed"
+
         # Update status to running
         task.status = TaskStatus.RUNNING
-        task.last_run_at = datetime.utcnow()
+        task.last_run_at = start_time
         storage.update_task(task)
 
         # Execute command
         exit_code, stdout, stderr = _execute_command(task.command)
 
-        # Log stdout/stderr output
-        if stdout:
-            logger.info(f"Task {task.id} stdout: {stdout}")
-        if stderr:
-            logger.warning(f"Task {task.id} stderr: {stderr}")
+        # Record execution end
+        end_time = datetime.utcnow()
 
+        # Determine execution status
         if exit_code == 0:
+            execution_status = "completed"
             task.status = TaskStatus.COMPLETED
             logger.info(f"Task {task.id} completed successfully")
         else:
+            execution_status = "failed"
             task.status = TaskStatus.FAILED
             task.retry_count += 1
             logger.error(f"Task {task.id} failed (attempt {task.retry_count}): {stderr}")
@@ -68,8 +73,20 @@ class Worker:
                 storage.requeue_task(task.id)
                 task.status = TaskStatus.PENDING
                 logger.info(f"Task {task.id} requeued for retry")
+                execution_status = "retry"
 
         storage.update_task(task)
+
+        # Record execution history
+        execution_history.add_execution(
+            task_id=task.id,
+            status=execution_status,
+            started_at=start_time,
+            ended_at=end_time,
+            exit_code=exit_code,
+            stdout=stdout,
+            stderr=stderr,
+        )
 
     async def run(self) -> None:
         """Run the worker loop."""

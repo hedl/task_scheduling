@@ -16,6 +16,7 @@ from apscheduler.triggers.cron import CronTrigger
 from ..config import settings
 from ..logging_config import get_logger
 from ..models.task import Task, TaskStatus, TaskType
+from ..storage.history import execution_history
 from ..storage.redis import storage
 
 logger = get_logger(__name__)
@@ -147,10 +148,31 @@ async def _execute_task(task: Task) -> None:
     """Execute a scheduled task in a thread pool."""
     logger.info(f"Executing scheduled task: {task.name} (ID: {task.id})")
 
+    # Check if task is enabled
+    if not task.enabled:
+        logger.info(f"Task {task.id} is disabled, skipping execution")
+        execution_history.add_execution(
+            task_id=task.id,
+            status="skipped",
+            started_at=datetime.utcnow(),
+            ended_at=datetime.utcnow(),
+            exit_code=0,
+            stdout="",
+            stderr="Task is disabled",
+        )
+        return
+
     # Update task status to running
     task.status = TaskStatus.RUNNING
     task.last_run_at = datetime.utcnow()
     storage.update_task(task)
+
+    # Record execution start
+    start_time = datetime.utcnow()
+    execution_status = "failed"
+    exit_code = None
+    stdout = ""
+    stderr = ""
 
     # Submit task to thread pool
     loop = asyncio.get_event_loop()
@@ -167,11 +189,16 @@ async def _execute_task(task: Task) -> None:
     except CancelledError:
         _kill_task_process(task.id)
         logger.warning(f"Task {task.id} was cancelled")
+        execution_status = "skipped"
         return
     except Exception as e:
         logger.error(f"Task {task.id} execution error: {e}")
         _kill_task_process(task.id)
-        return
+        execution_status = "failed"
+        stderr = str(e)
+
+    # Record execution end
+    end_time = datetime.utcnow()
 
     # Log stdout/stderr output
     if stdout:
@@ -183,18 +210,39 @@ async def _execute_task(task: Task) -> None:
             if line:
                 logger.warning(f"Task {task.id} stderr: {line}")
 
-    # Update task status based on result
-    if exit_code == 0:
-        task.status = TaskStatus.COMPLETED
+    # Determine execution status
+    if execution_status == "skipped":
+        pass  # Already set
+    elif exit_code == 0:
+        execution_status = "completed"
         logger.info(f"Task {task.id} completed successfully")
     elif exit_code == -1 and "timed out" in stderr:
-        task.status = TaskStatus.FAILED
+        execution_status = "timeout"
         logger.error(f"Task {task.id} timed out")
     else:
-        task.status = TaskStatus.FAILED
+        execution_status = "failed"
         logger.error(f"Task {task.id} failed with exit code {exit_code}: {stderr}")
 
+    # Update task status based on result
+    if execution_status == "completed":
+        task.status = TaskStatus.COMPLETED
+    elif execution_status == "timeout":
+        task.status = TaskStatus.FAILED
+    else:
+        task.status = TaskStatus.FAILED
+
     storage.update_task(task)
+
+    # Record execution history
+    execution_history.add_execution(
+        task_id=task.id,
+        status=execution_status,
+        started_at=start_time,
+        ended_at=end_time,
+        exit_code=exit_code if exit_code else -1,
+        stdout=stdout,
+        stderr=stderr,
+    )
 
 
 def _parse_cron_schedule(schedule: str) -> dict:
@@ -240,7 +288,7 @@ def start_scheduler() -> None:
 
     # Register all scheduled tasks from storage
     for task in storage.get_all_tasks():
-        if task.task_type == TaskType.SCHEDULED and task.schedule:
+        if task.task_type == TaskType.SCHEDULED and task.schedule and task.enabled:
             add_scheduled_job(task)
 
 

@@ -34,6 +34,7 @@ class Task(BaseModel):
     schedule: str | None = None  # cron expression for scheduled tasks
     command: str  # command or script to execute
     status: TaskStatus = TaskStatus.PENDING
+    enabled: bool = True  # whether the task is enabled to run
     created_at: datetime = Field(default_factory=datetime.utcnow)
     updated_at: datetime = Field(default_factory=datetime.utcnow)
     last_run_at: datetime | None = None
@@ -52,6 +53,7 @@ class TaskCreate(BaseModel):
     schedule: str | None = None
     command: str
     max_retries: int = 3
+    enabled: bool = True
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -63,6 +65,7 @@ class TaskUpdate(BaseModel):
     schedule: str | None = None
     command: str | None = None
     max_retries: int | None = None
+    enabled: bool | None = None
     metadata: dict[str, Any] | None = None
 
 
@@ -76,6 +79,7 @@ class TaskResponse(BaseModel):
     schedule: str | None
     command: str
     status: TaskStatus
+    enabled: bool
     created_at: datetime
     updated_at: datetime
     last_run_at: datetime | None

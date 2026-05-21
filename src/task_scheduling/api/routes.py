@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 from ..models.task import Task, TaskCreate, TaskResponse, TaskStatus, TaskType, TaskUpdate
 from ..scheduler.scheduler import add_scheduled_job, remove_scheduled_job, run_task_now
+from ..storage.history import execution_history
 from ..storage.redis import storage
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
@@ -24,6 +25,7 @@ def task_to_response(task: Task) -> TaskResponse:
         schedule=task.schedule,
         command=task.command,
         status=task.status,
+        enabled=task.enabled,
         created_at=task.created_at,
         updated_at=task.updated_at,
         last_run_at=task.last_run_at,
@@ -100,6 +102,7 @@ async def create_task(task_create: TaskCreate) -> TaskResponse:
         schedule=task_create.schedule,
         command=task_create.command,
         max_retries=task_create.max_retries,
+        enabled=task_create.enabled,
         metadata=task_create.metadata,
     )
 
@@ -123,6 +126,48 @@ async def create_task(task_create: TaskCreate) -> TaskResponse:
     storage.create_task(task)
     return task_to_response(task)
 
+
+# Execution history endpoints - must be before /{task_id}
+
+class ExecutionResponse(BaseModel):
+    """Execution record response model."""
+
+    id: str
+    task_id: str
+    status: str
+    started_at: str
+    ended_at: str | None
+    duration: float | None
+    exit_code: int | None
+
+
+class ExecutionStatsResponse(BaseModel):
+    """Execution statistics response model."""
+
+    total: int
+    completed: int
+    failed: int
+    running: int
+    skipped: int
+    success_rate: float
+    avg_duration: float
+
+
+@router.get("/executions", response_model=list[ExecutionResponse])
+async def list_executions(limit: int = 100) -> list[ExecutionResponse]:
+    """Get recent executions across all tasks."""
+    records = execution_history.get_all_executions(limit=limit)
+    return [ExecutionResponse(**r) for r in records]
+
+
+@router.get("/stats", response_model=ExecutionStatsResponse)
+async def get_stats() -> ExecutionStatsResponse:
+    """Get overall execution statistics."""
+    stats = execution_history.get_execution_stats()
+    return ExecutionStatsResponse(**stats)
+
+
+# Task-specific endpoints
 
 @router.get("/{task_id}", response_model=TaskResponse)
 async def get_task(task_id: str) -> TaskResponse:
@@ -157,18 +202,25 @@ async def update_task(task_id: str, task_update: TaskUpdate) -> TaskResponse:
         task.command = task_update.command
     if task_update.max_retries is not None:
         task.max_retries = task_update.max_retries
+    if task_update.enabled is not None:
+        task.enabled = task_update.enabled
     if task_update.metadata is not None:
         task.metadata = task_update.metadata
 
-    # Re-register with scheduler if scheduled task
+    # Handle scheduler registration based on enabled status
     if task.task_type == TaskType.SCHEDULED and task.schedule:
-        try:
-            add_scheduled_job(task)
-        except ValueError as e:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=str(e),
-            )
+        if task.enabled:
+            # Re-add job to scheduler if enabled
+            try:
+                add_scheduled_job(task)
+            except ValueError as e:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=str(e),
+                )
+        else:
+            # Remove job from scheduler if disabled
+            remove_scheduled_job(task.id)
 
     task.updated_at = datetime.utcnow()
     storage.update_task(task)
@@ -202,3 +254,17 @@ async def run_task(task_id: str) -> TaskResponse:
     await run_task_now(task)
     updated_task = storage.get_task(task_id)
     return task_to_response(updated_task)
+
+
+@router.get("/{task_id}/executions", response_model=list[ExecutionResponse])
+async def get_task_executions(task_id: str, limit: int = 50) -> list[ExecutionResponse]:
+    """Get execution history for a specific task."""
+    records = execution_history.get_task_executions(task_id, limit=limit)
+    return [ExecutionResponse(**r) for r in records]
+
+
+@router.get("/{task_id}/stats", response_model=ExecutionStatsResponse)
+async def get_task_stats(task_id: str) -> ExecutionStatsResponse:
+    """Get execution statistics for a specific task."""
+    stats = execution_history.get_execution_stats(task_id=task_id)
+    return ExecutionStatsResponse(**stats)
