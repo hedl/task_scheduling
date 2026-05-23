@@ -2,7 +2,8 @@
 
 import json
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel
@@ -153,6 +154,16 @@ class ExecutionStatsResponse(BaseModel):
     avg_duration: float
 
 
+class PaginatedExecutionsResponse(BaseModel):
+    """Paginated execution records response model."""
+
+    records: list[ExecutionResponse]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+
+
 @router.get("/executions", response_model=list[ExecutionResponse])
 async def list_executions(limit: int = 100) -> list[ExecutionResponse]:
     """Get recent executions across all tasks."""
@@ -222,7 +233,7 @@ async def update_task(task_id: str, task_update: TaskUpdate) -> TaskResponse:
             # Remove job from scheduler if disabled
             remove_scheduled_job(task.id)
 
-    task.updated_at = datetime.utcnow()
+    task.updated_at = datetime.now(timezone.utc)
     storage.update_task(task)
     return task_to_response(task)
 
@@ -256,11 +267,25 @@ async def run_task(task_id: str) -> TaskResponse:
     return task_to_response(updated_task)
 
 
-@router.get("/{task_id}/executions", response_model=list[ExecutionResponse])
-async def get_task_executions(task_id: str, limit: int = 50) -> list[ExecutionResponse]:
-    """Get execution history for a specific task."""
-    records = execution_history.get_task_executions(task_id, limit=limit)
-    return [ExecutionResponse(**r) for r in records]
+@router.get("/{task_id}/executions", response_model=PaginatedExecutionsResponse)
+async def get_task_executions(
+    task_id: str,
+    page: int = 1,
+    page_size: int = 10,
+) -> PaginatedExecutionsResponse:
+    """Get paginated execution history for a specific task."""
+    offset = (page - 1) * page_size
+    records = execution_history.get_task_executions(task_id, limit=page_size, offset=offset)
+    total = execution_history.get_task_executions_count(task_id)
+    total_pages = (total + page_size - 1) // page_size if total > 0 else 1
+
+    return PaginatedExecutionsResponse(
+        records=[ExecutionResponse(**r) for r in records],
+        total=total,
+        page=page,
+        page_size=page_size,
+        total_pages=total_pages,
+    )
 
 
 @router.get("/{task_id}/stats", response_model=ExecutionStatsResponse)

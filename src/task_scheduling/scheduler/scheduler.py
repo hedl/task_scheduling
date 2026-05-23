@@ -7,7 +7,7 @@ import subprocess
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor, CancelledError
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -144,6 +144,13 @@ def _run_task_in_thread(command: str, task_id: str) -> tuple[int, str, str]:
         return -1, "", str(e)
 
 
+def _get_utc_plus_8() -> datetime:
+    """Get current time in UTC+8."""
+    return datetime.now(timezone.utc).astimezone(timezone.utc).replace(
+        hour=datetime.now().hour + 8 - datetime.now(timezone.utc).hour
+    )
+
+
 async def _execute_task(task: Task) -> None:
     """Execute a scheduled task in a thread pool."""
     logger.info(f"Executing scheduled task: {task.name} (ID: {task.id})")
@@ -151,11 +158,12 @@ async def _execute_task(task: Task) -> None:
     # Check if task is enabled
     if not task.enabled:
         logger.info(f"Task {task.id} is disabled, skipping execution")
+        now = datetime.now(timezone.utc)
         execution_history.add_execution(
             task_id=task.id,
             status="skipped",
-            started_at=datetime.utcnow(),
-            ended_at=datetime.utcnow(),
+            started_at=now,
+            ended_at=now,
             exit_code=0,
             stdout="",
             stderr="Task is disabled",
@@ -164,11 +172,11 @@ async def _execute_task(task: Task) -> None:
 
     # Update task status to running
     task.status = TaskStatus.RUNNING
-    task.last_run_at = datetime.utcnow()
+    task.last_run_at = datetime.now(timezone.utc)
     storage.update_task(task)
 
     # Record execution start
-    start_time = datetime.utcnow()
+    start_time = datetime.now(timezone.utc)
     execution_status = "failed"
     exit_code = None
     stdout = ""
@@ -198,7 +206,7 @@ async def _execute_task(task: Task) -> None:
         stderr = str(e)
 
     # Record execution end
-    end_time = datetime.utcnow()
+    end_time = datetime.now(timezone.utc)
 
     # Log stdout/stderr output
     if stdout:

@@ -2,7 +2,7 @@
 
 import asyncio
 import subprocess
-from datetime import datetime
+from datetime import datetime, timezone
 
 from ..config import settings
 from ..logging_config import get_logger
@@ -43,7 +43,7 @@ class Worker:
         logger.info(f"Processing async task: {task.name} (ID: {task.id})")
 
         # Record execution start
-        start_time = datetime.utcnow()
+        start_time = datetime.now(timezone.utc)
         execution_status = "failed"
 
         # Update status to running
@@ -55,7 +55,7 @@ class Worker:
         exit_code, stdout, stderr = _execute_command(task.command)
 
         # Record execution end
-        end_time = datetime.utcnow()
+        end_time = datetime.now(timezone.utc)
 
         # Determine execution status
         if exit_code == 0:

@@ -2,7 +2,7 @@
 
 import json
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 import redis
@@ -148,7 +148,7 @@ class RedisStorage:
 
     def update_task(self, task: Task) -> Task:
         """Update an existing task."""
-        task.updated_at = datetime.utcnow()
+        task.updated_at = datetime.now(timezone.utc)
         key = f"{self.TASK_KEY_PREFIX}{task.id}"
         self.client.hset(key, mapping=self._serialize_task(task))
         return task

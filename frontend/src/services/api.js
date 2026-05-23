@@ -71,8 +71,8 @@ export async function getExecutions(limit = 100) {
   return res.json()
 }
 
-export async function getTaskExecutions(taskId, limit = 50) {
-  const res = await fetch(`${API_BASE}/${taskId}/executions?limit=${limit}`)
+export async function getTaskExecutions(taskId, page = 1, pageSize = 10) {
+  const res = await fetch(`${API_BASE}/${taskId}/executions?page=${page}&page_size=${pageSize}`)
   if (!res.ok) throw new Error('Failed to fetch task executions')
   return res.json()
 }

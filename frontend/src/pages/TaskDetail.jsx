@@ -32,6 +32,8 @@ const STATUS_COLORS = {
   timeout: '#f97316',
 }
 
+const PAGE_SIZE = 10
+
 function TaskDetail() {
   const { taskId } = useParams()
   const [task, setTask] = useState(null)
@@ -39,35 +41,48 @@ function TaskDetail() {
   const [stats, setStats] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
+  const [currentPage, setCurrentPage] = useState(1)
+  const [totalPages, setTotalPages] = useState(1)
+  const [total, setTotal] = useState(0)
+
+  const fetchTaskData = async (page = 1) => {
+    try {
+      const [taskData, execData, statsData] = await Promise.all([
+        getTask(taskId),
+        getTaskExecutions(taskId, page, PAGE_SIZE),
+        getStats(taskId),
+      ])
+      setTask(taskData)
+      setExecutions(execData.records || [])
+      setStats(statsData)
+      setTotal(execData.total || 0)
+      setTotalPages(execData.total_pages || 1)
+      setError(null)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
 
   useEffect(() => {
-    const fetchData = async () => {
-      try {
-        const [taskData, execData, statsData] = await Promise.all([
-          getTask(taskId),
-          getTaskExecutions(taskId, 100),
-          getStats(taskId),
-        ])
-        setTask(taskData)
-        setExecutions(execData)
-        setStats(statsData)
-        setError(null)
-      } catch (err) {
-        setError(err.message)
-      } finally {
-        setLoading(false)
-      }
-    }
-    fetchData()
-    const interval = setInterval(fetchData, 5000)
+    fetchTaskData(1)
+    const interval = setInterval(() => fetchTaskData(currentPage), 5000)
     return () => clearInterval(interval)
   }, [taskId])
+
+  const handlePageChange = (page) => {
+    if (page < 1 || page > totalPages) return
+    setCurrentPage(page)
+    fetchTaskData(page)
+  }
 
   // Process executions for timeline chart
   const getTimelineData = () => {
     return executions.map((exec, index) => ({
       index: index + 1,
       time: new Date(exec.started_at).toLocaleString('zh-CN', {
+        timeZone: 'Asia/Shanghai',
         month: '2-digit',
         day: '2-digit',
         hour: '2-digit',
@@ -262,44 +277,68 @@ function TaskDetail() {
 
       {/* Execution History Table */}
       <div className="card">
-        <h3 style={{marginBottom: '15px'}}>执行历史</h3>
+        <h3 style={{marginBottom: '15px'}}>执行历史 (共 {total} 条)</h3>
         {executions.length > 0 ? (
-          <div className="table-wrapper">
-            <table>
-              <thead>
-                <tr>
-                  <th>#</th>
-                  <th>开始时间</th>
-                  <th>结束时间</th>
-                  <th>持续时间</th>
-                  <th>状态</th>
-                  <th>退出码</th>
-                </tr>
-              </thead>
-              <tbody>
-                {executions.map((exec, index) => (
-                  <tr key={index}>
-                    <td>{executions.length - index}</td>
-                    <td>{exec.started_at ? new Date(exec.started_at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '-'}</td>
-                    <td>{exec.ended_at ? new Date(exec.ended_at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '-'}</td>
-                    <td>{exec.duration ? `${exec.duration.toFixed(2)}s` : '-'}</td>
-                    <td>
-                      <span style={{
-                        padding: '3px 8px',
-                        borderRadius: '4px',
-                        fontSize: '12px',
-                        background: STATUS_COLORS[exec.status] + '20',
-                        color: STATUS_COLORS[exec.status],
-                      }}>
-                        {STATUS_LABELS[exec.status] || exec.status}
-                      </span>
-                    </td>
-                    <td>{exec.exit_code !== null ? exec.exit_code : '-'}</td>
+          <>
+            <div className="table-wrapper">
+              <table>
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>开始时间</th>
+                    <th>结束时间</th>
+                    <th>持续时间</th>
+                    <th>状态</th>
+                    <th>退出码</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {executions.map((exec, index) => (
+                    <tr key={index}>
+                      <td>{(currentPage - 1) * PAGE_SIZE + executions.length - index}</td>
+                      <td>{exec.started_at ? new Date(exec.started_at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '-'}</td>
+                      <td>{exec.ended_at ? new Date(exec.ended_at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '-'}</td>
+                      <td>{exec.duration ? `${exec.duration.toFixed(2)}s` : '-'}</td>
+                      <td>
+                        <span style={{
+                          padding: '3px 8px',
+                          borderRadius: '4px',
+                          fontSize: '12px',
+                          background: STATUS_COLORS[exec.status] + '20',
+                          color: STATUS_COLORS[exec.status],
+                        }}>
+                          {STATUS_LABELS[exec.status] || exec.status}
+                        </span>
+                      </td>
+                      <td>{exec.exit_code !== null ? exec.exit_code : '-'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {/* Pagination */}
+            {totalPages > 1 && (
+              <div style={{display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '10px', marginTop: '20px'}}>
+                <button
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => handlePageChange(currentPage - 1)}
+                  disabled={currentPage === 1}
+                >
+                  上一页
+                </button>
+                <span style={{fontSize: '14px', color: '#6b7280'}}>
+                  第 {currentPage} / {totalPages} 页
+                </span>
+                <button
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => handlePageChange(currentPage + 1)}
+                  disabled={currentPage === totalPages}
+                >
+                  下一页
+                </button>
+              </div>
+            )}
+          </>
         ) : (
           <div style={{textAlign: 'center', padding: '40px', color: '#9ca3af'}}>暂无执行记录</div>
         )}

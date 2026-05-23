@@ -1,10 +1,15 @@
 """Task data model."""
 
-from datetime import datetime
+from datetime import datetime, timezone
 from enum import Enum
 from typing import Any
 
 from pydantic import BaseModel, Field
+
+
+def _utc_now() -> datetime:
+    """Get current UTC time with timezone info."""
+    return datetime.now(timezone.utc)
 
 
 class TaskType(str, Enum):
@@ -35,8 +40,8 @@ class Task(BaseModel):
     command: str  # command or script to execute
     status: TaskStatus = TaskStatus.PENDING
     enabled: bool = True  # whether the task is enabled to run
-    created_at: datetime = Field(default_factory=datetime.utcnow)
-    updated_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=_utc_now)
+    updated_at: datetime = Field(default_factory=_utc_now)
     last_run_at: datetime | None = None
     next_run_at: datetime | None = None
     retry_count: int = 0
